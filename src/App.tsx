@@ -1,16 +1,17 @@
-import { useEffect, useMemo, useState } from "react";
-
+import { useEffect, useMemo, useState } from 'react';
 
 type FactorKey = 'c' | 's' | 'd' | 'w' | 'p' | 'f' | 'e';
+
+type RegionName =
+  | 'Southern Kern County'
+  | 'Central San Joaquin Valley'
+  | 'Northern Valley & Delta';
 
 interface SiteRecord {
   rank: number;
   site: string;
   county: string;
-  region:
-    | 'Southern Kern County'
-    | 'Central San Joaquin Valley'
-    | 'Northern Valley & Delta';
+  region: RegionName;
   capacity_mt: number;
   c: number;
   caprock_desc: string;
@@ -53,6 +54,328 @@ interface WeightPreset {
   purpose: string;
   weights: Record<FactorKey, number>;
 }
+
+interface MapCoords {
+  x: number;
+  y: number;
+  lx: number;
+  ly: number;
+  align?: 'start' | 'end';
+}
+
+interface SourceHub {
+  id: string;
+  label: string;
+  region: RegionName;
+  industries: string;
+  x: number;
+  y: number;
+  lx: number;
+  ly: number;
+}
+
+const SOURCE_HUBS: SourceHub[] = [
+  {
+    id: 'sac',
+    label: 'Sacramento',
+    region: 'Northern Valley & Delta',
+    industries: 'Power generation, food processing, biomass & manufacturing',
+    x: 174,
+    y: 88,
+    lx: 190,
+    ly: 90,
+  },
+  {
+    id: 'bay',
+    label: 'Bay Area',
+    region: 'Northern Valley & Delta',
+    industries: 'Refineries and chemical processing',
+    x: 112,
+    y: 130,
+    lx: 102,
+    ly: 130,
+  },
+  {
+    id: 'stockton',
+    label: 'Stockton',
+    region: 'Northern Valley & Delta',
+    industries: 'Power generation, food processing, biomass & manufacturing',
+    x: 182,
+    y: 146,
+    lx: 198,
+    ly: 162,
+  },
+  {
+    id: 'fresno',
+    label: 'Fresno / Kings',
+    region: 'Central San Joaquin Valley',
+    industries:
+      'Agricultural processing, food production, biomass & manufacturing',
+    x: 234,
+    y: 226,
+    lx: 252,
+    ly: 252,
+  },
+  {
+    id: 'kern',
+    label: 'Kern / Bakersfield',
+    region: 'Southern Kern County',
+    industries: 'Power generation, refineries & gas processing',
+    x: 292,
+    y: 382,
+    lx: 322,
+    ly: 442,
+  },
+  {
+    id: 'mojave',
+    label: 'Tehachapi / Mojave',
+    region: 'Southern Kern County',
+    industries: 'Cement manufacturing',
+    x: 328,
+    y: 454,
+    lx: 242,
+    ly: 456,
+  },
+  {
+    id: 'la-basin',
+    label: 'LA Basin (outside map)',
+    region: 'Southern Kern County',
+    industries: 'Refineries and hydrogen plants',
+    x: 336,
+    y: 470,
+    lx: 348,
+    ly: 470,
+  },
+];
+
+function resolveHubForSite(
+  site: Pick<SiteRecord, 'site' | 'county' | 'region'>
+): SourceHub {
+  if (site.region === 'Southern Kern County') {
+    return SOURCE_HUBS.find((h) => h.id === 'kern')!;
+  }
+  if (site.region === 'Central San Joaquin Valley') {
+    return SOURCE_HUBS.find((h) => h.id === 'fresno')!;
+  }
+  if (site.site.includes('Sutter') || site.site.includes('Pelican Yolo')) {
+    return SOURCE_HUBS.find((h) => h.id === 'sac')!;
+  }
+  if (site.site.includes('Montezuma') || site.site.includes('Rio Vista')) {
+    return SOURCE_HUBS.find((h) => h.id === 'bay')!;
+  }
+  return SOURCE_HUBS.find((h) => h.id === 'stockton')!;
+}
+
+const SITE_MAP_COORDS: Record<string, MapCoords> = {
+  // Northern Valley & Delta
+  'Sutter Decarbonization Basin': {
+    x: 168,
+    y: 66,
+    lx: 208,
+    ly: 62,
+    align: 'start',
+  },
+  'Pelican Yolo Storage Basin': {
+    x: 152,
+    y: 82,
+    lx: 108,
+    ly: 80,
+    align: 'end',
+  },
+  'Montezuma NorCal Hub': {
+    x: 134,
+    y: 112,
+    lx: 100,
+    ly: 110,
+    align: 'end',
+  },
+  'Rio Vista Gas Field': {
+    x: 148,
+    y: 118,
+    lx: 208,
+    ly: 114,
+    align: 'start',
+  },
+  'Storage Lodi': {
+    x: 172,
+    y: 128,
+    lx: 208,
+    ly: 130,
+    align: 'start',
+  },
+  'Storage McDonald Island': {
+    x: 160,
+    y: 138,
+    lx: 208,
+    ly: 146,
+    align: 'start',
+  },
+
+  // Central San Joaquin Valley
+  'Merced Deep Saline Unit': {
+    x: 198,
+    y: 182,
+    lx: 248,
+    ly: 180,
+    align: 'start',
+  },
+  'Chowchilla Gas Field': {
+    x: 214,
+    y: 200,
+    lx: 248,
+    ly: 198,
+    align: 'start',
+  },
+  'Gill Ranch (Saline Structure)': {
+    x: 220,
+    y: 218,
+    lx: 154,
+    ly: 216,
+    align: 'end',
+  },
+  'Raisin City / Helm': {
+    x: 228,
+    y: 236,
+    lx: 248,
+    ly: 236,
+    align: 'start',
+  },
+  Coalinga: {
+    x: 212,
+    y: 256,
+    lx: 154,
+    ly: 256,
+    align: 'end',
+  },
+  'Guijarral Hills': {
+    x: 228,
+    y: 266,
+    lx: 154,
+    ly: 272,
+    align: 'end',
+  },
+  'Kettleman North Dome': {
+    x: 234,
+    y: 278,
+    lx: 256,
+    ly: 268,
+    align: 'start',
+  },
+  'Kettleman Middle Dome': {
+    x: 240,
+    y: 290,
+    lx: 154,
+    ly: 290,
+    align: 'end',
+  },
+  'Trico Gas Field': {
+    x: 258,
+    y: 306,
+    lx: 298,
+    ly: 292,
+    align: 'start',
+  },
+  'Deer Creek': {
+    x: 278,
+    y: 316,
+    lx: 300,
+    ly: 308,
+    align: 'start',
+  },
+  'Terra Bella': {
+    x: 276,
+    y: 330,
+    lx: 300,
+    ly: 325,
+    align: 'start',
+  },
+
+  // Southern Kern County
+  'Lost Hills': {
+    x: 248,
+    y: 342,
+    lx: 170,
+    ly: 330,
+    align: 'end',
+  },
+  'South Belridge': {
+    x: 252,
+    y: 354,
+    lx: 170,
+    ly: 346,
+    align: 'end',
+  },
+  Cymric: {
+    x: 246,
+    y: 366,
+    lx: 170,
+    ly: 363,
+    align: 'end',
+  },
+  'Elk Hills': {
+    x: 262,
+    y: 376,
+    lx: 170,
+    ly: 380,
+    align: 'end',
+  },
+  'Midway-Sunset': {
+    x: 242,
+    y: 386,
+    lx: 170,
+    ly: 397,
+    align: 'end',
+  },
+  'Buena Vista': {
+    x: 256,
+    y: 396,
+    lx: 170,
+    ly: 414,
+    align: 'end',
+  },
+  'Rio Bravo / Greeley': {
+    x: 278,
+    y: 356,
+    lx: 322,
+    ly: 342,
+    align: 'start',
+  },
+  'Kern Front': {
+    x: 288,
+    y: 364,
+    lx: 322,
+    ly: 359,
+    align: 'start',
+  },
+  'Rosedale / Bellevue': {
+    x: 274,
+    y: 372,
+    lx: 322,
+    ly: 376,
+    align: 'start',
+  },
+  'Kern River': {
+    x: 296,
+    y: 372,
+    lx: 322,
+    ly: 393,
+    align: 'start',
+  },
+  Fruitvale: {
+    x: 284,
+    y: 382,
+    lx: 322,
+    ly: 410,
+    align: 'start',
+  },
+  'Ten Section': {
+    x: 270,
+    y: 390,
+    lx: 322,
+    ly: 427,
+    align: 'start',
+  },
+};
 
 const SITES: SiteRecord[] = [
   {
@@ -1033,6 +1356,49 @@ const APP_STYLES = `
     gap: 18px;
     margin-bottom: 20px;
   }
+  .map-layout {
+    display: grid;
+    grid-template-columns: minmax(380px, 540px) 1fr;
+    gap: 18px;
+    align-items: start;
+  }
+  @media (max-width: 960px) {
+    .map-layout {
+      grid-template-columns: 1fr;
+    }
+  }
+  .map-panel {
+    background: #f1f5f9;
+    border: 1px solid #cbd5e1;
+    border-radius: 12px;
+    padding: 12px;
+  }
+  .map-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    font-size: 0.85rem;
+    color: var(--muted);
+    margin-top: 10px;
+  }
+  .legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 600;
+  }
+  .dot {
+    width: 11px;
+    height: 11px;
+    border-radius: 999px;
+    display: inline-block;
+  }
+  .site-detail-card {
+    background: #f8fafc;
+    border: 1px solid var(--border-light);
+    border-radius: 12px;
+    padding: 16px;
+  }
   .card {
     background: var(--surface);
     border: 1px solid var(--border-light);
@@ -1235,6 +1601,40 @@ function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
 }
 
+function getEpaStatusSummary(status: string): string {
+  const lower = status.toLowerCase();
+  if (lower.includes('permit issued')) {
+    return 'EPA Class VI: Permit Issued';
+  }
+  if (lower.includes('application filed')) {
+    return 'EPA Class VI: Under Review';
+  }
+  return 'EPA Class VI: No Filing Found';
+}
+
+function getTierColor(tierName: string): string {
+  if (tierName.startsWith('Tier 1')) return '#0f766e';
+  if (tierName.startsWith('Tier 2')) return '#d97706';
+  return '#dc2626';
+}
+
+function getMarkerRadius(capacityMt: number): number {
+  return Number(clamp(4.2 + Math.sqrt(capacityMt) * 0.22, 4.5, 9.5).toFixed(1));
+}
+
+function formatShortCallout(rank: number, site: string): string {
+  const clean = site
+    .replace(' Decarbonization Basin', '')
+    .replace(' Storage Basin', '')
+    .replace(' Gas Field', '')
+    .replace(' (Saline Structure)', '')
+    .replace(' Deep Saline Unit', '')
+    .replace('Rosedale / Bellevue', 'Rosedale/Bellevue')
+    .replace('Rio Bravo / Greeley', 'Rio Bravo/Greeley')
+    .replace('Raisin City / Helm', 'Raisin City/Helm');
+  return `#${rank} ${clean}`;
+}
+
 function scoreCapacityFromMt(mt: number): number {
   if (mt > 200) return 10.0;
   if (mt >= 160) return 8.5;
@@ -1298,7 +1698,7 @@ function getRiskFlags(item: SiteRecord): string[] {
 export default function App() {
   const [activeMainTab, setActiveMainTab] = useState<
     'criteria' | 'explorer' | 'experiments'
-  >('criteria');
+  >('explorer');
   const [selectedFactorTab, setSelectedFactorTab] = useState<FactorKey>('c');
   const [activeExperimentTab, setActiveExperimentTab] = useState<
     'exp1' | 'exp2' | 'exp3'
@@ -1334,10 +1734,28 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [tierFilter, setTierFilter] = useState<string>('ALL');
   const [regionFilter, setRegionFilter] = useState<string>('ALL');
+  const [epaFilter, setEpaFilter] = useState<string>('ALL');
+
+  const [showSourceHubs, setShowSourceHubs] = useState<boolean>(true);
+  const [mapSelectedSiteName, setMapSelectedSiteName] =
+    useState<string>('Elk Hills');
+  const [activeHubId, setActiveHubId] = useState<string | null>(null);
 
   useEffect(() => {
     document.title =
-      'CarbonRank — Central Valley Geologic CO₂ Storage Explorer';
+      'CarbonRank Explorer — Central Valley CO₂ Storage & Sensitivity';
+
+    let metaDesc = document.querySelector<HTMLMetaElement>(
+      'meta[name="description"]'
+    );
+    if (!metaDesc) {
+      metaDesc = document.createElement('meta');
+      metaDesc.name = 'description';
+      document.head.appendChild(metaDesc);
+    }
+    metaDesc.content =
+      'Explore 29 Central Valley geologic CO2 storage sites, AI suitability tiers, risk flags, and interactive sensitivity experiments.';
+
     const styleEl = document.createElement('style');
     styleEl.setAttribute('data-carbonrank-app', 'true');
     styleEl.textContent = APP_STYLES;
@@ -1369,13 +1787,19 @@ export default function App() {
   }, []);
 
   const handleSelectSite = (index: number) => {
-    setSelectedIndex(index);
-    setCurrentValues({ ...SITES[index] });
+    const safeIdx = clamp(index, 0, SITES.length - 1);
+    const picked = SITES[safeIdx];
+    setSelectedIndex(safeIdx);
+    setCurrentValues({ ...picked });
+    setMapSelectedSiteName(picked.site);
   };
 
-  const handleResetElk = () => {
-    setSelectedIndex(0);
-    setCurrentValues({ ...SITES[0] });
+  const handleMapSiteClick = (siteName: string) => {
+    setMapSelectedSiteName(siteName);
+  };
+
+  const handleHubClick = (hubId: string) => {
+    setActiveHubId((prev) => (prev === hubId ? null : hubId));
   };
 
   const handleFactorChange = (key: FactorKey, nextVal: number) => {
@@ -1391,6 +1815,27 @@ export default function App() {
       ...prev,
       [key]: Number((pctValue / 100).toFixed(4)),
     }));
+  };
+
+  const handleNormalizeCustomWeights = () => {
+    const total = Object.values(customWeights).reduce((acc, v) => acc + v, 0);
+    if (total <= 0) {
+      setCustomWeights({ ...WEIGHT_PRESETS[0].weights });
+      return;
+    }
+    const normalized = {} as Record<FactorKey, number>;
+    let running = 0;
+    FACTORS.forEach((f, idx) => {
+      if (idx === FACTORS.length - 1) {
+        normalized[f.key] = Number(Math.max(0, 1 - running).toFixed(4));
+      } else {
+        const w = Number((customWeights[f.key] / total).toFixed(4));
+        normalized[f.key] = w;
+        running += w;
+      }
+    });
+    setWeightPreset('custom');
+    setCustomWeights(normalized);
   };
 
   const calcResult = useMemo(
@@ -1417,7 +1862,16 @@ export default function App() {
         const simScore = computeWeighted(s, activeWeights).total;
         const tier = classifySite(simScore, s.w, s.f, s.e);
         const flags = getRiskFlags(s);
-        return { ...s, simScore, tier, flags };
+        const epaSummary = getEpaStatusSummary(s.epa_status);
+        const hub = resolveHubForSite(s);
+        const coords = SITE_MAP_COORDS[s.site] || {
+          x: 240,
+          y: 260,
+          lx: 295,
+          ly: 260,
+          align: 'start' as const,
+        };
+        return { ...s, simScore, tier, flags, epaSummary, hub, coords };
       })
       .sort((a, b) => b.simScore - a.simScore)
       .map((s, idx) => ({ ...s, currentRank: idx + 1 }));
@@ -1430,12 +1884,32 @@ export default function App() {
         tierFilter === 'ALL' || item.tier.name.startsWith(tierFilter);
       const matchesRegion =
         regionFilter === 'ALL' || item.region === regionFilter;
-      const hay =
-        `${item.site} ${item.county} ${item.region} ${item.classification} ${item.epa_status}`.toLowerCase();
+      const matchesEpa =
+        epaFilter === 'ALL' || item.epaSummary === epaFilter;
+      const hay = `${item.site} ${item.county} ${item.region} ${item.epa_status} ${item.epaSummary}`.toLowerCase();
       const matchesQ = !q || hay.includes(q);
-      return matchesTier && matchesRegion && matchesQ;
+      return matchesTier && matchesRegion && matchesEpa && matchesQ;
     });
-  }, [enrichedSites, searchQuery, tierFilter, regionFilter]);
+  }, [enrichedSites, searchQuery, tierFilter, regionFilter, epaFilter]);
+
+  const hasActiveFilters =
+    searchQuery.trim() !== '' ||
+    tierFilter !== 'ALL' ||
+    regionFilter !== 'ALL' ||
+    epaFilter !== 'ALL';
+
+  const activeMapSite = useMemo(() => {
+    return (
+      filteredSites.find((s) => s.site === mapSelectedSiteName) ||
+      filteredSites[0] ||
+      enrichedSites[0]
+    );
+  }, [filteredSites, mapSelectedSiteName, enrichedSites]);
+
+  const activeHub = useMemo(() => {
+    if (!showSourceHubs || !activeHubId) return null;
+    return SOURCE_HUBS.find((h) => h.id === activeHubId) || null;
+  }, [showSourceHubs, activeHubId]);
 
   const selectedFactorMeta = useMemo(
     () => FACTORS.find((f) => f.key === selectedFactorTab) || FACTORS[0],
@@ -1523,6 +1997,19 @@ export default function App() {
     return exp3Top10Only ? all.filter((s) => s.baseRank <= 10) : all;
   }, [baselineRanked, activeWeights, exp3Top10Only]);
 
+  const comparisonScenarios = useMemo<WeightPreset[]>(() => {
+    if (weightPreset !== 'custom') return WEIGHT_PRESETS;
+    return [
+      ...WEIGHT_PRESETS,
+      {
+        id: 'custom',
+        label: 'Custom Weights (Active)',
+        purpose: 'User-defined weight distribution in sensitivity simulator',
+        weights: customWeights,
+      },
+    ];
+  }, [weightPreset, customWeights]);
+
   return (
     <>
       <header className="hero">
@@ -1555,20 +2042,20 @@ export default function App() {
           <button
             type="button"
             className={`nav-btn ${
-              activeMainTab === 'criteria' ? 'active' : ''
-            }`}
-            onClick={() => setActiveMainTab('criteria')}
-          >
-            1. 7 Weighted Criteria Tabs &amp; Scoring Matrix
-          </button>
-          <button
-            type="button"
-            className={`nav-btn ${
               activeMainTab === 'explorer' ? 'active' : ''
             }`}
             onClick={() => setActiveMainTab('explorer')}
           >
-            2. Site Calculator, AI Classifier &amp; 29-Site Inventory
+            1. Site Calculator, AI Classifier &amp; 29-Site Inventory
+          </button>
+          <button
+            type="button"
+            className={`nav-btn ${
+              activeMainTab === 'criteria' ? 'active' : ''
+            }`}
+            onClick={() => setActiveMainTab('criteria')}
+          >
+            2. 7 Weighted Criteria Tabs &amp; Scoring Matrix
           </button>
           <button
             type="button"
@@ -1581,7 +2068,816 @@ export default function App() {
           </button>
         </div>
 
-        {/* ==================== TAB 1: 7 WEIGHTED CRITERIA TABS ==================== */}
+        {/* ==================== TAB 1: CALCULATOR, AI CLASSIFIER, MAP & INVENTORY ==================== */}
+        {activeMainTab === 'explorer' && (
+          <>
+            <div className="grid-2">
+              <section className="card" style={{ marginBottom: 0 }}>
+                <h2>Interactive CarbonRank Calculator</h2>
+                <p className="sub">
+                  Load any of the 29 Central Valley sites or adjust factor
+                  sliders (0–10) to see how geological, engineering, and
+                  proximity criteria combine into a weighted score.
+                </p>
+                <div
+                  style={{
+                    display: 'flex',
+                    gap: 8,
+                    alignItems: 'center',
+                    marginBottom: 14,
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <label
+                    htmlFor="sitePreset"
+                    style={{ fontSize: '0.86rem', fontWeight: 700 }}
+                  >
+                    Select Field:
+                  </label>
+                  <select
+                    id="sitePreset"
+                    value={selectedIndex}
+                    onChange={(e) => handleSelectSite(Number(e.target.value))}
+                  >
+                    {SITES.map((s, i) => (
+                      <option key={s.site} value={i}>
+                        #{s.rank} {s.site} ({s.county})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  {FACTORS.map((f) => {
+                    const val = Number(currentValues[f.key] || 0);
+                    const wPct = Math.round((activeWeights[f.key] || 0) * 100);
+                    return (
+                      <div className="slider-row" key={f.key}>
+                        <div className="slider-top">
+                          <span>
+                            {f.label} ({wPct}%)
+                          </span>
+                          <span>{val.toFixed(1)} / 10</span>
+                        </div>
+                        <input
+                          type="range"
+                          min="0"
+                          max="10"
+                          step="0.1"
+                          value={val}
+                          onChange={(ev) =>
+                            handleFactorChange(f.key, Number(ev.target.value))
+                          }
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+
+              <section className="card" style={{ marginBottom: 0 }}>
+                <h2>Live Weighted Breakdown &amp; AI Classifier</h2>
+                <div className="score-box">
+                  <div>
+                    <div
+                      style={{
+                        fontSize: '0.78rem',
+                        fontWeight: 700,
+                        color: 'var(--muted)',
+                        textTransform: 'uppercase',
+                      }}
+                    >
+                      Calculated CarbonRank Score
+                    </div>
+                    <div className="big-score">
+                      {calcResult.total.toFixed(2)} / 10
+                    </div>
+                    <div
+                      style={{
+                        fontSize: '0.82rem',
+                        color: 'var(--muted)',
+                        marginTop: 2,
+                      }}
+                    >
+                      Field: <strong>{currentValues.site}</strong> • Weight
+                      Mode: <strong>{weightPreset.toUpperCase()}</strong>
+                    </div>
+                  </div>
+                  <div className={`pill ${calcTier.cls}`}>{calcTier.name}</div>
+                </div>
+
+                <div style={{ marginBottom: 12 }}>
+                  <div
+                    style={{
+                      fontSize: '0.8rem',
+                      fontWeight: 700,
+                      color: 'var(--primary)',
+                      marginBottom: 6,
+                    }}
+                  >
+                    Weighting Mode (Live AI Classifier Switch):
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {WEIGHT_PRESETS.map((wp) => (
+                      <button
+                        type="button"
+                        key={wp.id}
+                        className={`chip ${
+                          weightPreset === wp.id ? 'active' : ''
+                        }`}
+                        onClick={() => setWeightPreset(wp.id)}
+                      >
+                        {wp.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Criterion</th>
+                      <th>Weight</th>
+                      <th>Score</th>
+                      <th>Weighted Pts</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {calcResult.rows.map((r) => (
+                      <tr key={r.key}>
+                        <td>{r.label}</td>
+                        <td>{Math.round(r.weight * 100)}%</td>
+                        <td>{r.score.toFixed(1)}</td>
+                        <td>
+                          <strong>{r.pts.toFixed(2)}</strong>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+
+                <div style={{ marginTop: 12 }}>
+                  {calcFlags.length > 0 ? (
+                    calcFlags.map((fl) => (
+                      <span className="flag" key={fl}>
+                        {fl}
+                      </span>
+                    ))
+                  ) : (
+                    <span
+                      style={{
+                        fontSize: '0.82rem',
+                        color: '#15803d',
+                        fontWeight: 700,
+                      }}
+                    >
+                      ✓ Passes automated well-integrity, depth, fault &amp; USDW
+                      screening checks
+                    </span>
+                  )}
+                </div>
+              </section>
+            </div>
+
+            {/* ---------- CENTRAL VALLEY INTERACTIVE MAP ---------- */}
+            <section className="card">
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 10,
+                  flexWrap: 'wrap',
+                  marginBottom: 6,
+                }}
+              >
+                <h2 style={{ marginBottom: 0 }}>
+                  Interactive Central Valley Storage Fields, CO₂ Sources &amp;
+                  AI Suitability Map
+                </h2>
+                <button
+                  type="button"
+                  className={`chip ${showSourceHubs ? 'active' : ''}`}
+                  onClick={() => {
+                    setShowSourceHubs((prev) => {
+                      const next = !prev;
+                      if (!next) setActiveHubId(null);
+                      return next;
+                    });
+                  }}
+                >
+                  {showSourceHubs
+                    ? 'Hide Regional Industry Sources'
+                    : 'Show Regional Industry Sources'}
+                </button>
+              </div>
+              <p className="sub">
+                Click any storage marker to inspect its AI tier and linked
+                basin hub, or click an industry source square to toggle its
+                callout banner on and off.
+              </p>
+
+              <div className="map-layout">
+                <div className="map-panel">
+                  <svg
+                    viewBox="0 0 480 505"
+                    role="img"
+                    aria-label="Central Valley storage fields and regional CO2 industry sources map"
+                    style={{
+                      width: '100%',
+                      height: 'auto',
+                      display: 'block',
+                      background: '#faf8f3',
+                      borderRadius: 8,
+                      border: '1px solid #cbd5e1',
+                    }}
+                  >
+                    {/* Valley basin corridor */}
+                    <path
+                      d="M130 44 L202 44 L228 154 L274 262 L320 364 L298 422 L240 418 L210 322 L166 196 L114 124 Z"
+                      fill="#eef2ea"
+                      stroke="#94a3b8"
+                      strokeWidth="1.4"
+                    />
+
+                    {/* Subtle zone dividers */}
+                    <line
+                      x1="12"
+                      y1="156"
+                      x2="335"
+                      y2="156"
+                      stroke="#cbd5e1"
+                      strokeDasharray="3 3"
+                    />
+                    <line
+                      x1="12"
+                      y1="298"
+                      x2="345"
+                      y2="298"
+                      stroke="#cbd5e1"
+                      strokeDasharray="3 3"
+                    />
+
+                    {/* Basin region headers */}
+                    <g>
+                      <text
+                        x="14"
+                        y="26"
+                        fontSize="9.2"
+                        fontWeight="800"
+                        fill="#102a43"
+                      >
+                        NORTHERN VALLEY &amp; DELTA
+                      </text>
+                    </g>
+
+                    <g>
+                      <text
+                        x="14"
+                        y="172"
+                        fontSize="9.2"
+                        fontWeight="800"
+                        fill="#102a43"
+                      >
+                        CENTRAL SAN JOAQUIN
+                      </text>
+                    </g>
+
+                    <g>
+                      <text
+                        x="14"
+                        y="320"
+                        fontSize="9.2"
+                        fontWeight="800"
+                        fill="#102a43"
+                      >
+                        SOUTHERN KERN COUNTY
+                      </text>
+                    </g>
+
+                    {/* Connector from active site to its resolved regional hub */}
+                    {activeMapSite && showSourceHubs && (
+                      <line
+                        x1={activeMapSite.coords.x}
+                        y1={activeMapSite.coords.y}
+                        x2={activeMapSite.hub.x}
+                        y2={activeMapSite.hub.y}
+                        stroke="#0284c7"
+                        strokeWidth="1.8"
+                        strokeDasharray="3 2"
+                      />
+                    )}
+
+                    {/* Leader lines & fanned callout labels */}
+                    {filteredSites.map((item) => {
+                      const isSelected = activeMapSite?.site === item.site;
+                      const align = item.coords.align || 'start';
+                      const textX =
+                        align === 'end'
+                          ? item.coords.lx - 4
+                          : item.coords.lx + 4;
+                      return (
+                        <g
+                          key={`callout-${item.site}`}
+                          style={{ cursor: 'pointer' }}
+                          onClick={() => handleMapSiteClick(item.site)}
+                        >
+                          <polyline
+                            points={`${item.coords.x},${item.coords.y} ${item.coords.lx},${item.coords.ly} ${textX},${item.coords.ly}`}
+                            fill="none"
+                            stroke={isSelected ? '#0f172a' : '#64748b'}
+                            strokeWidth={isSelected ? 1.4 : 0.85}
+                            strokeOpacity={isSelected ? 0.95 : 0.65}
+                          />
+                          <text
+                            x={align === 'end' ? textX - 2 : textX + 2}
+                            y={item.coords.ly + 3}
+                            textAnchor={align}
+                            fontSize="8.8"
+                            fontWeight={isSelected ? '800' : '600'}
+                            fill={isSelected ? '#0f172a' : '#334155'}
+                          >
+                            {formatShortCallout(item.currentRank, item.site)}
+                          </text>
+                        </g>
+                      );
+                    })}
+
+                    {/* Regional CO2 industry source hubs */}
+                    {showSourceHubs &&
+                      SOURCE_HUBS.map((hub) => {
+                        const isOutsideHub = hub.id === 'la-basin';
+                        const isHubActive = activeHub?.id === hub.id;
+                        return (
+                          <g
+                            key={hub.id}
+                            style={{ cursor: 'pointer' }}
+                            onClick={() => handleHubClick(hub.id)}
+                          >
+                            {!isOutsideHub && (
+                              <line
+                                x1={hub.x}
+                                y1={hub.y}
+                                x2={hub.lx}
+                                y2={hub.ly}
+                                stroke="#b45309"
+                                strokeWidth={isHubActive ? 1.3 : 0.9}
+                                strokeDasharray="2 2"
+                              />
+                            )}
+                            <rect
+                              x={hub.x - 4}
+                              y={hub.y - 4}
+                              width="8"
+                              height="8"
+                              fill={isHubActive ? '#78350f' : '#b45309'}
+                              stroke={isHubActive ? '#fef3c7' : '#ffffff'}
+                              strokeWidth={isHubActive ? 1.5 : 0.9}
+                            />
+                            <text
+                              x={
+                                isOutsideHub
+                                  ? hub.x + 6
+                                  : hub.lx > hub.x
+                                  ? hub.lx + 3
+                                  : hub.lx - 3
+                              }
+                              y={isOutsideHub ? hub.y + 3 : hub.ly + 3}
+                              textAnchor={
+                                isOutsideHub
+                                  ? 'start'
+                                  : hub.lx > hub.x
+                                  ? 'start'
+                                  : 'end'
+                              }
+                              fontSize="8.8"
+                              fontWeight={isHubActive ? '800' : '700'}
+                              fill={isHubActive ? '#78350f' : '#92400e'}
+                            >
+                              {hub.label}
+                            </text>
+                          </g>
+                        );
+                      })}
+
+                    {/* Storage field markers */}
+                    {filteredSites.map((item) => {
+                      const isSelected = activeMapSite?.site === item.site;
+                      const radius = getMarkerRadius(item.capacity_mt);
+                      const fill = getTierColor(item.tier.name);
+                      return (
+                        <g
+                          key={`dot-${item.site}`}
+                          style={{ cursor: 'pointer' }}
+                          onClick={() => handleMapSiteClick(item.site)}
+                        >
+                          <circle
+                            cx={item.coords.x}
+                            cy={item.coords.y}
+                            r={radius}
+                            fill={fill}
+                            fillOpacity={0.92}
+                            stroke={isSelected ? '#0f172a' : '#ffffff'}
+                            strokeWidth={isSelected ? 2.2 : 1.1}
+                          />
+                        </g>
+                      );
+                    })}
+
+                    {/* Toggleable In-map Industry Source Callout Banner */}
+                    {activeHub && (
+                      <g
+                        style={{ cursor: 'pointer' }}
+                        onClick={() => setActiveHubId(null)}
+                      >
+                        <rect
+                          x="12"
+                          y="456"
+                          width="334"
+                          height="36"
+                          rx="6"
+                          fill="#fffbeb"
+                          stroke="#f59e0b"
+                          strokeWidth="1.1"
+                        />
+                        <text
+                          x="20"
+                          y="470"
+                          fontSize="8.6"
+                          fontWeight="800"
+                          fill="#92400e"
+                        >
+                          INDUSTRY SOURCE: {activeHub.label.toUpperCase()} (
+                          {activeHub.region}) • CLICK TO HIDE
+                        </text>
+                        <text
+                          x="20"
+                          y="483"
+                          fontSize="8.2"
+                          fontWeight="600"
+                          fill="#78350f"
+                        >
+                          {activeHub.industries}
+                        </text>
+                      </g>
+                    )}
+                  </svg>
+
+                  <div className="map-legend">
+                    <span className="legend-item">
+                      <span
+                        className="dot"
+                        style={{ background: '#0f766e' }}
+                      />
+                      Tier 1
+                    </span>
+                    <span className="legend-item">
+                      <span
+                        className="dot"
+                        style={{ background: '#d97706' }}
+                      />
+                      Tier 2
+                    </span>
+                    <span className="legend-item">
+                      <span
+                        className="dot"
+                        style={{ background: '#dc2626' }}
+                      />
+                      Tier 3
+                    </span>
+                    <span className="legend-item">
+                      <span
+                        style={{
+                          width: 9,
+                          height: 9,
+                          background: '#b45309',
+                          display: 'inline-block',
+                        }}
+                      />
+                      Industry Source Hub (Click to toggle)
+                    </span>
+                  </div>
+                </div>
+
+                <div className="site-detail-card">
+                  {activeMapSite ? (
+                    <>
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'flex-start',
+                          gap: 8,
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <div>
+                          <div
+                            style={{
+                              fontSize: '0.76rem',
+                              fontWeight: 700,
+                              color: 'var(--muted)',
+                              textTransform: 'uppercase',
+                            }}
+                          >
+                            Selected Map Site • Rank #{activeMapSite.currentRank}
+                          </div>
+                          <h3 style={{ fontSize: '1.2rem', marginTop: 2 }}>
+                            {activeMapSite.site} ({activeMapSite.county})
+                          </h3>
+                        </div>
+                        <span className={`pill ${activeMapSite.tier.cls}`}>
+                          {activeMapSite.tier.name}
+                        </span>
+                      </div>
+
+                      <p className="sub" style={{ marginTop: 6 }}>
+                        {activeMapSite.classification}
+                      </p>
+
+                      <div className="kpi-strip">
+                        <div className="kpi">
+                          <div className="kpi-label">Weighted Score</div>
+                          <div className="kpi-val">
+                            {activeMapSite.simScore.toFixed(2)} / 10
+                          </div>
+                        </div>
+                        <div className="kpi">
+                          <div className="kpi-label">Storage Capacity</div>
+                          <div className="kpi-val">
+                            {activeMapSite.capacity_mt} Mt
+                          </div>
+                        </div>
+                        <div className="kpi">
+                          <div className="kpi-label">Nearest Source</div>
+                          <div className="kpi-val">
+                            {activeMapSite.source_dist_mi} mi
+                          </div>
+                        </div>
+                      </div>
+
+                      <div
+                        style={{
+                          fontSize: '0.85rem',
+                          display: 'grid',
+                          gap: 6,
+                          marginBottom: 12,
+                        }}
+                      >
+                        <div>
+                          <strong>Region:</strong> {activeMapSite.region}
+                        </div>
+                        <div>
+                          <strong>CO₂ Source Hub:</strong>{' '}
+                          {activeMapSite.hub.label} (
+                          {activeMapSite.source_dist_mi} mi est. distance)
+                        </div>
+                        {activeHub && (
+                          <div>
+                            <strong>
+                              Active Hub Industries ({activeHub.label}):
+                            </strong>{' '}
+                            {activeHub.industries}
+                          </div>
+                        )}
+                        <div>
+                          <strong>Caprock Seal:</strong>{' '}
+                          {activeMapSite.caprock_desc}
+                        </div>
+                        <div>
+                          <strong>EPA Class VI Status:</strong>{' '}
+                          {activeMapSite.epaSummary} —{' '}
+                          {activeMapSite.epa_status}
+                        </div>
+                      </div>
+
+                      <div>
+                        {activeMapSite.flags.length > 0 ? (
+                          activeMapSite.flags.map((fl) => (
+                            <span className="flag" key={fl}>
+                              {fl}
+                            </span>
+                          ))
+                        ) : (
+                          <span
+                            style={{
+                              fontSize: '0.82rem',
+                              color: '#15803d',
+                              fontWeight: 700,
+                            }}
+                          >
+                            ✓ No automated screening risk flags
+                          </span>
+                        )}
+                      </div>
+                    </>
+                  ) : (
+                    <p className="sub" style={{ marginBottom: 0 }}>
+                      No sites match the current map filters.
+                    </p>
+                  )}
+                </div>
+              </div>
+            </section>
+
+            <section className="card">
+              <h2>
+                Full 29-Site Central Valley Inventory, AI Suitability Tier &amp;
+                Risk Flags
+              </h2>
+              <p className="sub">
+                Search by field or county, filter by AI suitability tier, EPA
+                Class VI filing status, or regional hub, and test how different
+                factor weighting modes shift the full 29-site leaderboard.
+              </p>
+              <div
+                style={{
+                  display: 'flex',
+                  gap: 10,
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  marginBottom: 14,
+                }}
+              >
+                <input
+                  type="text"
+                  placeholder="Search field or county..."
+                  style={{ minWidth: 210 }}
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
+                <select
+                  aria-label="Filter by AI Suitability Tier"
+                  value={tierFilter}
+                  onChange={(e) => setTierFilter(e.target.value)}
+                >
+                  <option value="ALL">All AI Suitability Tiers</option>
+                  <option value="Tier 1">Tier 1: High Potential</option>
+                  <option value="Tier 2">Tier 2: Needs Detailed Study</option>
+                  <option value="Tier 3">Tier 3: High Risk / Unsuitable</option>
+                </select>
+                <select
+                  aria-label="Filter by EPA Class VI Permit Status"
+                  value={epaFilter}
+                  onChange={(e) => setEpaFilter(e.target.value)}
+                >
+                  <option value="ALL">All EPA Class VI Statuses</option>
+                  <option value="EPA Class VI: Permit Issued">
+                    EPA Class VI: Permit Issued
+                  </option>
+                  <option value="EPA Class VI: Under Review">
+                    EPA Class VI: Under Review
+                  </option>
+                  <option value="EPA Class VI: No Filing Found">
+                    EPA Class VI: No Filing Found
+                  </option>
+                </select>
+                <select
+                  aria-label="Filter by Storage Region"
+                  value={regionFilter}
+                  onChange={(e) => setRegionFilter(e.target.value)}
+                >
+                  <option value="ALL">All 3 Storage Regions</option>
+                  <option value="Southern Kern County">
+                    Southern Kern County
+                  </option>
+                  <option value="Central San Joaquin Valley">
+                    Central San Joaquin Valley
+                  </option>
+                  <option value="Northern Valley & Delta">
+                    Northern Valley &amp; Delta
+                  </option>
+                </select>
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    className="chip"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setTierFilter('ALL');
+                      setRegionFilter('ALL');
+                      setEpaFilter('ALL');
+                    }}
+                  >
+                    Reset Filters
+                  </button>
+                )}
+                <span
+                  style={{
+                    marginLeft: 'auto',
+                    fontSize: '0.84rem',
+                    fontWeight: 700,
+                    color: 'var(--muted)',
+                  }}
+                >
+                  Showing {filteredSites.length} of {SITES.length} sites
+                </span>
+              </div>
+
+              <div className="table-scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Rank</th>
+                      <th>Storage Field &amp; EPA Class VI Status</th>
+                      <th>Region &amp; County</th>
+                      <th>Cap (Mt)</th>
+                      <th>Depth (ft)</th>
+                      <th>Wells/mi²</th>
+                      <th>Score</th>
+                      <th>AI Suitability Tier</th>
+                      <th>Risk Flags</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredSites.map((item) => (
+                      <tr
+                        key={item.site}
+                        onClick={() => handleMapSiteClick(item.site)}
+                        style={{ cursor: 'pointer' }}
+                      >
+                        <td>
+                          <strong>#{item.currentRank}</strong>{' '}
+                          {item.currentRank !== item.baseRank && (
+                            <span
+                              style={{
+                                color: 'var(--muted)',
+                                fontSize: '0.75rem',
+                              }}
+                            >
+                              (base #{item.baseRank})
+                            </span>
+                          )}
+                        </td>
+                        <td>
+                          <strong>{item.site}</strong>
+                          <br />
+                          <span
+                            style={{
+                              color: 'var(--muted)',
+                              fontSize: '0.77rem',
+                            }}
+                          >
+                            {item.epaSummary} — {item.epa_status}
+                          </span>
+                        </td>
+                        <td>
+                          <strong>{item.region}</strong>
+                          <br />
+                          <span
+                            style={{
+                              color: 'var(--muted)',
+                              fontSize: '0.77rem',
+                            }}
+                          >
+                            {item.county}
+                          </span>
+                        </td>
+                        <td>{item.capacity_mt}</td>
+                        <td>{item.depth_ft.toLocaleString()}</td>
+                        <td>{item.well_density}</td>
+                        <td>
+                          <strong>{item.simScore.toFixed(2)}</strong>
+                        </td>
+                        <td>
+                          <span className={`pill ${item.tier.cls}`}>
+                            {item.tier.name}
+                          </span>
+                        </td>
+                        <td>
+                          {item.flags.length > 0
+                            ? item.flags.map((fl) => (
+                                <span className="flag" key={fl}>
+                                  {fl}
+                                </span>
+                              ))
+                            : '—'}
+                        </td>
+                      </tr>
+                    ))}
+                    {filteredSites.length === 0 && (
+                      <tr>
+                        <td
+                          colSpan={9}
+                          style={{
+                            textAlign: 'center',
+                            padding: 20,
+                            color: 'var(--muted)',
+                          }}
+                        >
+                          No matching Central Valley sites found for the current
+                          filters.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </>
+        )}
+
+        {/* ==================== TAB 2: 7 WEIGHTED CRITERIA TABS ==================== */}
         {activeMainTab === 'criteria' && (
           <section className="card">
             <h2>7 Weighted Criteria Tabs &amp; MCDA Scoring Matrix</h2>
@@ -1667,8 +2963,38 @@ export default function App() {
               </div>
 
               <div className="card" style={{ marginBottom: 0 }}>
-                <h3>Custom Weight Distribution (Total: {weightSumPct}%)</h3>
-                <p className="sub">
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 8,
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <h3 style={{ marginBottom: 0 }}>
+                    Custom Weight Distribution (Total: {weightSumPct}%)
+                  </h3>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    {weightSumPct !== 100 && (
+                      <button
+                        type="button"
+                        className="chip"
+                        onClick={handleNormalizeCustomWeights}
+                      >
+                        Normalize to 100%
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="chip"
+                      onClick={() => setWeightPreset('original')}
+                    >
+                      Reset Baseline
+                    </button>
+                  </div>
+                </div>
+                <p className="sub" style={{ marginTop: 6 }}>
                   Adjust factor weights (%) to see how shifting priorities
                   affects weighted contributions. (Baseline weights sum to
                   100%.)
@@ -1706,7 +3032,7 @@ export default function App() {
                     }}
                   >
                     Note: Weights currently sum to {weightSumPct}%. Adjust
-                    sliders so total equals 100%.
+                    sliders or click Normalize to 100%.
                   </div>
                 )}
               </div>
@@ -1759,319 +3085,6 @@ export default function App() {
               </div>
             </div>
           </section>
-        )}
-
-        {/* ==================== TAB 2: CALCULATOR, AI CLASSIFIER & INVENTORY ==================== */}
-        {activeMainTab === 'explorer' && (
-          <>
-            <div className="grid-2">
-              <section className="card" style={{ marginBottom: 0 }}>
-                <h2>Interactive CarbonRank Calculator</h2>
-                <p className="sub">
-                  Load any of the 29 Central Valley sites or adjust factor
-                  sliders (0–10) to see how geological, engineering, and
-                  proximity criteria combine into a weighted score.
-                </p>
-                <div
-                  style={{
-                    display: 'flex',
-                    gap: 8,
-                    alignItems: 'center',
-                    marginBottom: 14,
-                    flexWrap: 'wrap',
-                  }}
-                >
-                  <label
-                    htmlFor="sitePreset"
-                    style={{ fontSize: '0.86rem', fontWeight: 700 }}
-                  >
-                    Select Field:
-                  </label>
-                  <select
-                    id="sitePreset"
-                    value={selectedIndex}
-                    onChange={(e) => handleSelectSite(Number(e.target.value))}
-                  >
-                    {SITES.map((s, i) => (
-                      <option key={s.site} value={i}>
-                        #{s.rank} {s.site} ({s.county})
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    className="chip"
-                    onClick={handleResetElk}
-                  >
-                    Reset to Elk Hills
-                  </button>
-                </div>
-
-                <div>
-                  {FACTORS.map((f) => {
-                    const val = Number(currentValues[f.key] || 0);
-                    const wPct = Math.round((activeWeights[f.key] || 0) * 100);
-                    return (
-                      <div className="slider-row" key={f.key}>
-                        <div className="slider-top">
-                          <span>
-                            {f.label} ({wPct}%)
-                          </span>
-                          <span>{val.toFixed(1)} / 10</span>
-                        </div>
-                        <input
-                          type="range"
-                          min="0"
-                          max="10"
-                          step="0.1"
-                          value={val}
-                          onChange={(ev) =>
-                            handleFactorChange(f.key, Number(ev.target.value))
-                          }
-                        />
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
-
-              <section className="card" style={{ marginBottom: 0 }}>
-                <h2>Live Weighted Breakdown &amp; AI Classifier</h2>
-                <div className="score-box">
-                  <div>
-                    <div
-                      style={{
-                        fontSize: '0.78rem',
-                        fontWeight: 700,
-                        color: 'var(--muted)',
-                        textTransform: 'uppercase',
-                      }}
-                    >
-                      Calculated CarbonRank Score
-                    </div>
-                    <div className="big-score">
-                      {calcResult.total.toFixed(2)} / 10
-                    </div>
-                    <div
-                      style={{
-                        fontSize: '0.82rem',
-                        color: 'var(--muted)',
-                        marginTop: 2,
-                      }}
-                    >
-                      Field: <strong>{currentValues.site}</strong> • Weight
-                      Mode: <strong>{weightPreset.toUpperCase()}</strong>
-                    </div>
-                  </div>
-                  <div className={`pill ${calcTier.cls}`}>{calcTier.name}</div>
-                </div>
-
-                <div style={{ marginBottom: 12 }}>
-                  <div
-                    style={{
-                      fontSize: '0.8rem',
-                      fontWeight: 700,
-                      color: 'var(--primary)',
-                      marginBottom: 6,
-                    }}
-                  >
-                    Experiment 3 Weighting Mode (Live AI Classifier Switch):
-                  </div>
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    {WEIGHT_PRESETS.map((wp) => (
-                      <button
-                        type="button"
-                        key={wp.id}
-                        className={`chip ${
-                          weightPreset === wp.id ? 'active' : ''
-                        }`}
-                        onClick={() => setWeightPreset(wp.id)}
-                      >
-                        {wp.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Criterion</th>
-                      <th>Weight</th>
-                      <th>Score</th>
-                      <th>Weighted Pts</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {calcResult.rows.map((r) => (
-                      <tr key={r.key}>
-                        <td>{r.label}</td>
-                        <td>{Math.round(r.weight * 100)}%</td>
-                        <td>{r.score.toFixed(1)}</td>
-                        <td>
-                          <strong>{r.pts.toFixed(2)}</strong>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-
-                <div style={{ marginTop: 12 }}>
-                  {calcFlags.length > 0 ? (
-                    calcFlags.map((fl) => (
-                      <span className="flag" key={fl}>
-                        {fl}
-                      </span>
-                    ))
-                  ) : (
-                    <span
-                      style={{
-                        fontSize: '0.82rem',
-                        color: '#15803d',
-                        fontWeight: 700,
-                      }}
-                    >
-                      ✓ Passes automated well-integrity, depth, fault &amp; USDW
-                      screening checks
-                    </span>
-                  )}
-                </div>
-              </section>
-            </div>
-
-            <section className="card">
-              <h2>
-                Full 29-Site Central Valley Inventory, AI Suitability Tier &amp;
-                Risk Flags
-              </h2>
-              <p className="sub">
-                Search by field or county, filter by AI suitability tier or
-                regional hub, and test how Experiment 3 weighting modes shift
-                the full 29-site leaderboard.
-              </p>
-              <div
-                style={{
-                  display: 'flex',
-                  gap: 10,
-                  flexWrap: 'wrap',
-                  marginBottom: 14,
-                }}
-              >
-                <input
-                  type="text"
-                  placeholder="Search field, county, or EPA status..."
-                  style={{ minWidth: 230 }}
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                />
-                <select
-                  value={tierFilter}
-                  onChange={(e) => setTierFilter(e.target.value)}
-                >
-                  <option value="ALL">All AI Suitability Tiers</option>
-                  <option value="Tier 1">Tier 1: High Potential</option>
-                  <option value="Tier 2">Tier 2: Needs Detailed Study</option>
-                  <option value="Tier 3">Tier 3: High Risk / Unsuitable</option>
-                </select>
-                <select
-                  value={regionFilter}
-                  onChange={(e) => setRegionFilter(e.target.value)}
-                >
-                  <option value="ALL">All 3 Storage Regions</option>
-                  <option value="Southern Kern County">
-                    Southern Kern County
-                  </option>
-                  <option value="Central San Joaquin Valley">
-                    Central San Joaquin Valley
-                  </option>
-                  <option value="Northern Valley & Delta">
-                    Northern Valley &amp; Delta
-                  </option>
-                </select>
-              </div>
-
-              <div className="table-scroll">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Rank</th>
-                      <th>Storage Field / Basin Unit</th>
-                      <th>Region &amp; County</th>
-                      <th>Cap (Mt)</th>
-                      <th>Depth (ft)</th>
-                      <th>Wells/mi²</th>
-                      <th>Score</th>
-                      <th>AI Suitability Tier</th>
-                      <th>Risk Flags</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredSites.map((item) => (
-                      <tr key={item.site}>
-                        <td>
-                          <strong>#{item.currentRank}</strong>{' '}
-                          {item.currentRank !== item.baseRank && (
-                            <span
-                              style={{
-                                color: 'var(--muted)',
-                                fontSize: '0.75rem',
-                              }}
-                            >
-                              (base #{item.baseRank})
-                            </span>
-                          )}
-                        </td>
-                        <td>
-                          <strong>{item.site}</strong>
-                          <br />
-                          <span
-                            style={{
-                              color: 'var(--muted)',
-                              fontSize: '0.77rem',
-                            }}
-                          >
-                            {item.epa_status}
-                          </span>
-                        </td>
-                        <td>
-                          <strong>{item.region}</strong>
-                          <br />
-                          <span
-                            style={{
-                              color: 'var(--muted)',
-                              fontSize: '0.77rem',
-                            }}
-                          >
-                            {item.county}
-                          </span>
-                        </td>
-                        <td>{item.capacity_mt}</td>
-                        <td>{item.depth_ft.toLocaleString()}</td>
-                        <td>{item.well_density}</td>
-                        <td>
-                          <strong>{item.simScore.toFixed(2)}</strong>
-                        </td>
-                        <td>
-                          <span className={`pill ${item.tier.cls}`}>
-                            {item.tier.name}
-                          </span>
-                        </td>
-                        <td>
-                          {item.flags.length > 0
-                            ? item.flags.map((fl) => (
-                                <span className="flag" key={fl}>
-                                  {fl}
-                                </span>
-                              ))
-                            : '—'}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          </>
         )}
 
         {/* ==================== TAB 3: INTERACTIVE EXPERIMENTS 1–3 ==================== */}
@@ -2582,6 +3595,11 @@ export default function App() {
                       {wp.label}
                     </button>
                   ))}
+                  {weightPreset === 'custom' && (
+                    <button type="button" className="chip active">
+                      Custom Weights ({weightSumPct}%)
+                    </button>
+                  )}
                   <button
                     type="button"
                     className={`chip ${exp3Top10Only ? 'active' : ''}`}
@@ -2602,8 +3620,10 @@ export default function App() {
                   <div className="kpi">
                     <div className="kpi-label">Active Weight Scenario</div>
                     <div className="kpi-val" style={{ fontSize: '1.05rem' }}>
-                      {WEIGHT_PRESETS.find((w) => w.id === weightPreset)
-                        ?.label || 'Custom Weights'}
+                      {weightPreset === 'custom'
+                        ? `Custom Weights (${weightSumPct}%)`
+                        : WEIGHT_PRESETS.find((w) => w.id === weightPreset)
+                            ?.label || 'Original CarbonRank'}
                     </div>
                   </div>
                   <div className="kpi">
@@ -2634,7 +3654,7 @@ export default function App() {
                       </tr>
                     </thead>
                     <tbody>
-                      {WEIGHT_PRESETS.map((wp) => {
+                      {comparisonScenarios.map((wp) => {
                         const top = [...baselineRanked]
                           .map((s) => ({
                             site: s.site,

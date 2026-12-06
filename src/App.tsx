@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 
 type FactorKey = 'c' | 's' | 'd' | 'w' | 'p' | 'f' | 'e';
 
@@ -1240,6 +1240,12 @@ const WEIGHT_PRESETS: WeightPreset[] = [
   },
 ];
 
+const SAMPLE_QUESTIONS = [
+  'Why does Elk Hills rank #1 and what is its EPA Class VI status?',
+  'Which Tier 1 sites have no EPA Class VI application yet?',
+  'Compare Kettleman North Dome and Rio Vista Gas Field on depth and risk flags.',
+];
+
 const APP_STYLES = `
   :root {
     --primary: #102a43;
@@ -1466,6 +1472,42 @@ const APP_STYLES = `
     background: var(--accent);
     color: #ffffff;
     border-color: var(--accent);
+  }
+  button.primary-btn {
+    padding: 9px 16px;
+    border-radius: 8px;
+    border: none;
+    background: var(--primary);
+    color: #ffffff;
+    font-weight: 700;
+    font-size: 0.88rem;
+    cursor: pointer;
+    transition: background 0.15s ease;
+  }
+  button.primary-btn:hover:not(:disabled) {
+    background: var(--accent);
+  }
+  button.primary-btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+  .ai-answer-box {
+    margin-top: 14px;
+    padding: 14px 16px;
+    border-radius: 10px;
+    background: #f8fafc;
+    border: 1px solid var(--border);
+    font-size: 0.9rem;
+    white-space: pre-wrap;
+  }
+  .ai-error-box {
+    margin-top: 12px;
+    padding: 10px 14px;
+    border-radius: 8px;
+    background: var(--danger-soft);
+    color: #991b1b;
+    font-size: 0.85rem;
+    font-weight: 600;
   }
   .score-box {
     background: linear-gradient(135deg, #f0fdfa 0%, #f8fafc 100%);
@@ -1741,6 +1783,11 @@ export default function App() {
     useState<string>('Elk Hills');
   const [activeHubId, setActiveHubId] = useState<string | null>(null);
 
+  const [aiQuestion, setAiQuestion] = useState<string>('');
+  const [aiAnswer, setAiAnswer] = useState<string>('');
+  const [aiLoading, setAiLoading] = useState<boolean>(false);
+  const [aiError, setAiError] = useState<string>('');
+
   useEffect(() => {
     document.title =
       'CarbonRank Explorer — Central Valley CO₂ Storage & Sensitivity';
@@ -1915,6 +1962,65 @@ export default function App() {
     () => FACTORS.find((f) => f.key === selectedFactorTab) || FACTORS[0],
     [selectedFactorTab]
   );
+
+  const aiContextSummary = useMemo(() => {
+    const siteLines = enrichedSites
+      .map(
+        (s) =>
+          `#${s.currentRank} ${s.site} (${s.county}, ${s.region}): score=${s.simScore.toFixed(2)}, cap=${s.capacity_mt}Mt, caprock="${s.caprock_desc}", depth=${s.depth_ft}ft, wells=${s.well_density}/mi2, src=${s.source_dist_mi}mi, fault=${s.fault_dist_mi}mi, usdw=${s.usdw_dist_mi}mi, tier="${s.tier.name}", epa="${s.epa_status}", flags=[${s.flags.join('; ')}], notes="${s.classification}"`
+      )
+      .join('\n');
+
+    const weightLine = FACTORS.map(
+      (f) => `${f.label}=${Math.round((activeWeights[f.key] || 0) * 100)}%`
+    ).join(', ');
+
+    return [
+      `Active Weight Mode: ${weightPreset} (${weightLine})`,
+      `Selected Calculator Field: ${currentValues.site} (${calcResult.total.toFixed(2)}/10, ${calcTier.name})`,
+      `Experiment State: Exp1 cap=${exp1CapacityPct}%, Exp2 rate=$${exp2RatePerTonMile}/ton/mi`,
+      'Sites:',
+      siteLines,
+    ].join('\n');
+  }, [
+    enrichedSites,
+    activeWeights,
+    weightPreset,
+    currentValues.site,
+    calcResult.total,
+    calcTier.name,
+    exp1CapacityPct,
+    exp2RatePerTonMile,
+  ]);
+
+  async function submitAiQuestion(rawQuestion: string) {
+    const q = rawQuestion.trim();
+    if (!q || aiLoading) return;
+    setAiLoading(true);
+    setAiError('');
+    try {
+      const resp = await fetch('/api/ask', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          question: q,
+          contextSummary: aiContextSummary,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || 'Request failed');
+      setAiAnswer(data.answer || 'No response generated.');
+    } catch (err: any) {
+      setAiError(err?.message || 'Unable to reach /api/ask.');
+    } finally {
+      setAiLoading(false);
+    }
+  }
+
+  function handleAiFormSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    submitAiQuestion(aiQuestion);
+  }
 
   const exp1Results = useMemo(() => {
     const baseW = WEIGHT_PRESETS[0].weights;
@@ -2238,6 +2344,62 @@ export default function App() {
                 </div>
               </section>
             </div>
+
+            {/* ---------- ASK CARBONRANK AI Q&A PANEL ---------- */}
+            <section className="card">
+              <h2>Ask CarbonRank AI</h2>
+              <p className="sub">
+                Ask questions about any of the 29 storage sites, EPA Class VI
+                filings, risk flags, or active weighting mode.
+              </p>
+
+              <div
+                style={{
+                  display: 'flex',
+                  gap: 6,
+                  flexWrap: 'wrap',
+                  marginBottom: 12,
+                }}
+              >
+                {SAMPLE_QUESTIONS.map((sample) => (
+                  <button
+                    type="button"
+                    key={sample}
+                    className="chip"
+                    onClick={() => {
+                      setAiQuestion(sample);
+                      submitAiQuestion(sample);
+                    }}
+                  >
+                    {sample}
+                  </button>
+                ))}
+              </div>
+
+              <form
+                onSubmit={handleAiFormSubmit}
+                style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}
+              >
+                <input
+                  type="text"
+                  aria-label="Ask a question about Central Valley CO2 storage sites"
+                  placeholder="Ask about capacity, caprock, well density, fault distance, or EPA status..."
+                  value={aiQuestion}
+                  onChange={(e) => setAiQuestion(e.target.value)}
+                  style={{ flex: '1 1 320px' }}
+                />
+                <button
+                  type="submit"
+                  className="primary-btn"
+                  disabled={aiLoading || !aiQuestion.trim()}
+                >
+                  {aiLoading ? 'Asking...' : 'Ask AI'}
+                </button>
+              </form>
+
+              {aiError && <div className="ai-error-box">{aiError}</div>}
+              {aiAnswer && <div className="ai-answer-box">{aiAnswer}</div>}
+            </section>
 
             {/* ---------- CENTRAL VALLEY INTERACTIVE MAP ---------- */}
             <section className="card">

@@ -167,7 +167,6 @@ function resolveHubForSite(
 }
 
 const SITE_MAP_COORDS: Record<string, MapCoords> = {
-  // Northern Valley & Delta
   'Sutter Decarbonization Basin': {
     x: 168,
     y: 66,
@@ -210,8 +209,6 @@ const SITE_MAP_COORDS: Record<string, MapCoords> = {
     ly: 146,
     align: 'start',
   },
-
-  // Central San Joaquin Valley
   'Merced Deep Saline Unit': {
     x: 198,
     y: 182,
@@ -289,8 +286,6 @@ const SITE_MAP_COORDS: Record<string, MapCoords> = {
     ly: 325,
     align: 'start',
   },
-
-  // Southern Kern County
   'Lost Hills': {
     x: 248,
     y: 342,
@@ -1241,9 +1236,12 @@ const WEIGHT_PRESETS: WeightPreset[] = [
 ];
 
 const SAMPLE_QUESTIONS = [
-  'Why does Elk Hills rank #1 and what is its EPA Class VI status?',
-  'Which Tier 1 sites have no EPA Class VI application yet?',
-  'Compare Kettleman North Dome and Rio Vista Gas Field on depth and risk flags.',
+  'Why is Elk Hills ranked higher than Kern River?',
+  'Compare the three safest potential storage locations.',
+  'How does legacy well density affect CO2 storage safety?',
+  'What happens to site rankings when environmental protection receives more weight?',
+  'What additional geological studies are required before selecting a site?',
+  'What are the limitations of CarbonRank’s assessment?',
 ];
 
 const APP_STYLES = `
@@ -1790,7 +1788,7 @@ export default function App() {
 
   useEffect(() => {
     document.title =
-      'CarbonRank Explorer — Central Valley CO₂ Storage & Sensitivity';
+      'CarbonRank Explorer — Geological CO₂ Storage Suitability';
 
     let metaDesc = document.querySelector<HTMLMetaElement>(
       'meta[name="description"]'
@@ -1963,65 +1961,6 @@ export default function App() {
     [selectedFactorTab]
   );
 
-  const aiContextSummary = useMemo(() => {
-    const siteLines = enrichedSites
-      .map(
-        (s) =>
-          `#${s.currentRank} ${s.site} (${s.county}, ${s.region}): score=${s.simScore.toFixed(2)}, cap=${s.capacity_mt}Mt, caprock="${s.caprock_desc}", depth=${s.depth_ft}ft, wells=${s.well_density}/mi2, src=${s.source_dist_mi}mi, fault=${s.fault_dist_mi}mi, usdw=${s.usdw_dist_mi}mi, tier="${s.tier.name}", epa="${s.epa_status}", flags=[${s.flags.join('; ')}], notes="${s.classification}"`
-      )
-      .join('\n');
-
-    const weightLine = FACTORS.map(
-      (f) => `${f.label}=${Math.round((activeWeights[f.key] || 0) * 100)}%`
-    ).join(', ');
-
-    return [
-      `Active Weight Mode: ${weightPreset} (${weightLine})`,
-      `Selected Calculator Field: ${currentValues.site} (${calcResult.total.toFixed(2)}/10, ${calcTier.name})`,
-      `Experiment State: Exp1 cap=${exp1CapacityPct}%, Exp2 rate=$${exp2RatePerTonMile}/ton/mi`,
-      'Sites:',
-      siteLines,
-    ].join('\n');
-  }, [
-    enrichedSites,
-    activeWeights,
-    weightPreset,
-    currentValues.site,
-    calcResult.total,
-    calcTier.name,
-    exp1CapacityPct,
-    exp2RatePerTonMile,
-  ]);
-
-  async function submitAiQuestion(rawQuestion: string) {
-    const q = rawQuestion.trim();
-    if (!q || aiLoading) return;
-    setAiLoading(true);
-    setAiError('');
-    try {
-      const resp = await fetch('/api/ask', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          question: q,
-          contextSummary: aiContextSummary,
-        }),
-      });
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || 'Request failed');
-      setAiAnswer(data.answer || 'No response generated.');
-    } catch (err: any) {
-      setAiError(err?.message || 'Unable to reach /api/ask.');
-    } finally {
-      setAiLoading(false);
-    }
-  }
-
-  function handleAiFormSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    submitAiQuestion(aiQuestion);
-  }
-
   const exp1Results = useMemo(() => {
     const baseW = WEIGHT_PRESETS[0].weights;
     const all = baselineRanked
@@ -2103,6 +2042,93 @@ export default function App() {
     return exp3Top10Only ? all.filter((s) => s.baseRank <= 10) : all;
   }, [baselineRanked, activeWeights, exp3Top10Only]);
 
+  const aiContextSummary = useMemo(() => {
+    const siteLines = enrichedSites
+      .map(
+        (s) =>
+          `#${s.currentRank} ${s.site} (${s.county}, ${s.region}): score=${s.simScore.toFixed(2)}, cap=${s.capacity_mt}Mt, caprock="${s.caprock_desc}", depth=${s.depth_ft}ft, wells=${s.well_density}/mi2, src=${s.source_dist_mi}mi, fault=${s.fault_dist_mi}mi, usdw=${s.usdw_dist_mi}mi, tier="${s.tier.name}", epa="${s.epa_status}", flags=[${s.flags.join('; ')}], notes="${s.classification}"`
+      )
+      .join('\n');
+
+    const weightLine = FACTORS.map(
+      (f) => `${f.label}=${Math.round((activeWeights[f.key] || 0) * 100)}%`
+    ).join(', ');
+
+    const calcBreakdownLine = calcResult.rows
+      .map(
+        (r) =>
+          `${r.shortLabel}: score=${r.score.toFixed(1)}, w=${Math.round(r.weight * 100)}%, pts=${r.pts.toFixed(2)}`
+      )
+      .join(' | ');
+
+    const exp1Top = exp1Results
+      .slice(0, 3)
+      .map((r) => `#${r.trialRank} ${r.site} (${r.trialScore.toFixed(2)})`)
+      .join(', ');
+    const exp2Top = exp2Results
+      .slice(0, 3)
+      .map((r) => `#${r.trialRank} ${r.site} (${r.trialScore.toFixed(2)})`)
+      .join(', ');
+    const exp3Top = exp3Results
+      .slice(0, 3)
+      .map((r) => `#${r.trialRank} ${r.site} (${r.trialScore.toFixed(2)})`)
+      .join(', ');
+
+    return [
+      'Safety Note: Suitability rankings identify candidates for further scientific investigation only and do not verify geological safety or EPA Class VI / CalGEM injection approval.',
+      `Active Weight Mode: ${weightPreset} (${weightLine})`,
+      `Selected Calculator Field: ${currentValues.site} (${calcResult.total.toFixed(2)}/10, ${calcTier.name}) — ${calcBreakdownLine}`,
+      `Exp 1 (Capacity ${exp1CapacityPct}%): Top 3 = ${exp1Top}`,
+      `Exp 2 (Transport $${exp2RatePerTonMile}/ton/mi): Top 3 = ${exp2Top}`,
+      `Exp 3 (Active Weights): Top 3 = ${exp3Top}`,
+      'Sites:',
+      siteLines,
+    ].join('\n');
+  }, [
+    enrichedSites,
+    activeWeights,
+    weightPreset,
+    currentValues.site,
+    calcResult,
+    calcTier.name,
+    exp1CapacityPct,
+    exp1Results,
+    exp2RatePerTonMile,
+    exp2Results,
+    exp3Results,
+  ]);
+
+  async function submitAiQuestion(rawQuestion: string) {
+    const q = rawQuestion.trim();
+    if (!q || aiLoading) return;
+    setAiLoading(true);
+    setAiError('');
+    try {
+      const resp = await fetch('/api/ask', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          question: q,
+          context: aiContextSummary,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || 'Request failed');
+      setAiAnswer(data.answer || 'No response generated.');
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error ? err.message : 'Unable to reach /api/ask.';
+      setAiError(message);
+    } finally {
+      setAiLoading(false);
+    }
+  }
+
+  function handleAiFormSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    submitAiQuestion(aiQuestion);
+  }
+
   const comparisonScenarios = useMemo<WeightPreset[]>(() => {
     if (weightPreset !== 'custom') return WEIGHT_PRESETS;
     return [
@@ -2174,7 +2200,6 @@ export default function App() {
           </button>
         </div>
 
-        {/* ==================== TAB 1: CALCULATOR, AI CLASSIFIER, MAP & INVENTORY ==================== */}
         {activeMainTab === 'explorer' && (
           <>
             <div className="grid-2">
@@ -2345,12 +2370,17 @@ export default function App() {
               </section>
             </div>
 
-            {/* ---------- ASK CARBONRANK AI Q&A PANEL ---------- */}
             <section className="card">
               <h2>Ask CarbonRank AI</h2>
               <p className="sub">
                 Ask questions about any of the 29 storage sites, EPA Class VI
-                filings, risk flags, or active weighting mode.
+                filings, risk flags, sensitivity experiments, or active weighting
+                mode.
+              </p>
+              <p className="sub" style={{ fontSize: '0.82rem', marginTop: -6 }}>
+                <strong>Screening note:</strong> Suitability tiers rank sites for
+                further investigation only—they do not verify geological safety
+                or EPA Class VI / CalGEM injection approval.
               </p>
 
               <div
@@ -2382,6 +2412,7 @@ export default function App() {
               >
                 <input
                   type="text"
+                  maxLength={500}
                   aria-label="Ask a question about Central Valley CO2 storage sites"
                   placeholder="Ask about capacity, caprock, well density, fault distance, or EPA status..."
                   value={aiQuestion}
@@ -2401,7 +2432,6 @@ export default function App() {
               {aiAnswer && <div className="ai-answer-box">{aiAnswer}</div>}
             </section>
 
-            {/* ---------- CENTRAL VALLEY INTERACTIVE MAP ---------- */}
             <section className="card">
               <div
                 style={{
@@ -2454,7 +2484,6 @@ export default function App() {
                       border: '1px solid #cbd5e1',
                     }}
                   >
-                    {/* Valley basin corridor */}
                     <path
                       d="M130 44 L202 44 L228 154 L274 262 L320 364 L298 422 L240 418 L210 322 L166 196 L114 124 Z"
                       fill="#eef2ea"
@@ -2462,7 +2491,6 @@ export default function App() {
                       strokeWidth="1.4"
                     />
 
-                    {/* Subtle zone dividers */}
                     <line
                       x1="12"
                       y1="156"
@@ -2480,7 +2508,6 @@ export default function App() {
                       strokeDasharray="3 3"
                     />
 
-                    {/* Basin region headers */}
                     <g>
                       <text
                         x="14"
@@ -2517,7 +2544,6 @@ export default function App() {
                       </text>
                     </g>
 
-                    {/* Connector from active site to its resolved regional hub */}
                     {activeMapSite && showSourceHubs && (
                       <line
                         x1={activeMapSite.coords.x}
@@ -2530,7 +2556,6 @@ export default function App() {
                       />
                     )}
 
-                    {/* Leader lines & fanned callout labels */}
                     {filteredSites.map((item) => {
                       const isSelected = activeMapSite?.site === item.site;
                       const align = item.coords.align || 'start';
@@ -2565,7 +2590,6 @@ export default function App() {
                       );
                     })}
 
-                    {/* Regional CO2 industry source hubs */}
                     {showSourceHubs &&
                       SOURCE_HUBS.map((hub) => {
                         const isOutsideHub = hub.id === 'la-basin';
@@ -2622,7 +2646,6 @@ export default function App() {
                         );
                       })}
 
-                    {/* Storage field markers */}
                     {filteredSites.map((item) => {
                       const isSelected = activeMapSite?.site === item.site;
                       const radius = getMarkerRadius(item.capacity_mt);
@@ -2646,7 +2669,6 @@ export default function App() {
                       );
                     })}
 
-                    {/* Toggleable In-map Industry Source Callout Banner */}
                     {activeHub && (
                       <g
                         style={{ cursor: 'pointer' }}
@@ -3039,7 +3061,6 @@ export default function App() {
           </>
         )}
 
-        {/* ==================== TAB 2: 7 WEIGHTED CRITERIA TABS ==================== */}
         {activeMainTab === 'criteria' && (
           <section className="card">
             <h2>7 Weighted Criteria Tabs &amp; MCDA Scoring Matrix</h2>
@@ -3249,7 +3270,6 @@ export default function App() {
           </section>
         )}
 
-        {/* ==================== TAB 3: INTERACTIVE EXPERIMENTS 1–3 ==================== */}
         {activeMainTab === 'experiments' && (
           <>
             <div
@@ -3304,7 +3324,6 @@ export default function App() {
               </button>
             </div>
 
-            {/* ---------- EXPERIMENT 1 PANEL ---------- */}
             {activeExperimentTab === 'exp1' && (
               <section className="card">
                 <h2>Experiment 1: Storage Capacity Sensitivity Simulator</h2>
@@ -3490,7 +3509,6 @@ export default function App() {
               </section>
             )}
 
-            {/* ---------- EXPERIMENT 2 PANEL ---------- */}
             {activeExperimentTab === 'exp2' && (
               <section className="card">
                 <h2>
@@ -3722,7 +3740,6 @@ export default function App() {
               </section>
             )}
 
-            {/* ---------- EXPERIMENT 3 PANEL ---------- */}
             {activeExperimentTab === 'exp3' && (
               <section className="card">
                 <h2>Experiment 3: Factor-Weight Sensitivity Simulator</h2>

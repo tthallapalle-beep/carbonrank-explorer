@@ -27,7 +27,7 @@ export default async function handler(req: any, res: any) {
   try {
     const ai = new GoogleGenAI({ apiKey });
     const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.5-flash-lite',
       contents: question,
       config: {
         systemInstruction: `You are the CarbonRank assistant for California's Central Valley & Northern Delta CO2 geologic storage explorer.

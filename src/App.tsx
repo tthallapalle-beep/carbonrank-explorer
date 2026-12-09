@@ -1196,13 +1196,23 @@ const FACTORS: FactorConfig[] = [
   },
 ];
 
+const BASELINE_WEIGHTS: Record<FactorKey, number> = {
+  c: 0.25,
+  s: 0.2,
+  d: 0.15,
+  w: 0.15,
+  p: 0.1,
+  f: 0.1,
+  e: 0.05,
+};
+
 const WEIGHT_PRESETS: WeightPreset[] = [
   {
     id: 'original',
     label: 'Original CarbonRank',
     purpose:
       'Baseline multi-criteria decision analysis (25 / 20 / 15 / 15 / 10 / 10 / 5%)',
-    weights: { c: 0.25, s: 0.2, d: 0.15, w: 0.15, p: 0.1, f: 0.1, e: 0.05 },
+    weights: { ...BASELINE_WEIGHTS },
   },
   {
     id: 'equal',
@@ -1462,9 +1472,13 @@ const APP_STYLES = `
     cursor: pointer;
     transition: all 0.15s ease;
   }
-  button.chip:hover {
+  button.chip:hover:not(:disabled) {
     border-color: var(--accent);
     background: #f0fdfa;
+  }
+  button.chip:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
   button.chip.active {
     background: var(--accent);
@@ -1569,6 +1583,16 @@ const APP_STYLES = `
     margin-right: 4px;
     display: inline-block;
     margin-bottom: 2px;
+  }
+  .warn-note {
+    background: #fffbeb;
+    color: #92400e;
+    border: 1px solid #fde68a;
+    padding: 6px 10px;
+    border-radius: 8px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    margin-bottom: 10px;
   }
   .factor-tabs {
     display: flex;
@@ -1709,7 +1733,7 @@ function computeWeighted(
     sum += pts;
     return { ...f, weight: w, score: sc, pts };
   });
-  return { total: Number(sum.toFixed(2)), rows };
+  return { total: Number(clamp(sum, 0, 10).toFixed(2)), rows };
 }
 
 function classifySite(score: number, w: number, f: number, e: number) {
@@ -1750,17 +1774,9 @@ export default function App() {
   });
 
   const [weightPreset, setWeightPreset] = useState<WeightPresetId>('original');
-  const [customWeights, setCustomWeights] = useState<Record<FactorKey, number>>(
-    {
-      c: 0.25,
-      s: 0.2,
-      d: 0.15,
-      w: 0.15,
-      p: 0.1,
-      f: 0.1,
-      e: 0.05,
-    }
-  );
+  const [customWeights, setCustomWeights] = useState<Record<FactorKey, number>>({
+    ...BASELINE_WEIGHTS,
+  });
 
   const [exp1CapacityPct, setExp1CapacityPct] = useState<number>(100);
   const [exp1Top10Only, setExp1Top10Only] = useState<boolean>(true);
@@ -1813,7 +1829,7 @@ export default function App() {
   const activeWeights = useMemo(() => {
     if (weightPreset === 'custom') return customWeights;
     const found = WEIGHT_PRESETS.find((p) => p.id === weightPreset);
-    return found ? found.weights : WEIGHT_PRESETS[0].weights;
+    return found ? found.weights : BASELINE_WEIGHTS;
   }, [weightPreset, customWeights]);
 
   const weightSumPct = useMemo(() => {
@@ -1822,9 +1838,8 @@ export default function App() {
   }, [activeWeights]);
 
   const baselineRanked = useMemo(() => {
-    const baseW = WEIGHT_PRESETS[0].weights;
     return SITES.map((s) => {
-      const score = computeWeighted(s, baseW).total;
+      const score = computeWeighted(s, BASELINE_WEIGHTS).total;
       return { ...s, baseScore: score };
     })
       .sort((a, b) => b.baseScore - a.baseScore)
@@ -1863,24 +1878,36 @@ export default function App() {
   };
 
   const handleNormalizeCustomWeights = () => {
-    const total = Object.values(customWeights).reduce((acc, v) => acc + v, 0);
-    if (total <= 0) {
-      setCustomWeights({ ...WEIGHT_PRESETS[0].weights });
+    const pctValues = FACTORS.map((f) =>
+      Math.max(0, Math.round((customWeights[f.key] || 0) * 100))
+    );
+    const totalPct = pctValues.reduce((acc, v) => acc + v, 0);
+    if (totalPct <= 0) {
+      setCustomWeights({ ...BASELINE_WEIGHTS });
+      setWeightPreset('custom');
       return;
     }
-    const normalized = {} as Record<FactorKey, number>;
-    let running = 0;
-    FACTORS.forEach((f, idx) => {
-      if (idx === FACTORS.length - 1) {
-        normalized[f.key] = Number(Math.max(0, 1 - running).toFixed(4));
-      } else {
-        const w = Number((customWeights[f.key] / total).toFixed(4));
-        normalized[f.key] = w;
-        running += w;
+    const scaled = pctValues.map((v) => Math.round((v * 100) / totalPct));
+    const currentTotal = scaled.reduce((acc, v) => acc + v, 0);
+    const diff = 100 - currentTotal;
+    if (diff !== 0) {
+      let targetIdx = 0;
+      for (let i = 1; i < scaled.length; i += 1) {
+        if (scaled[i] > scaled[targetIdx]) targetIdx = i;
       }
+      scaled[targetIdx] = Math.max(0, scaled[targetIdx] + diff);
+    }
+    const normalized = {} as Record<FactorKey, number>;
+    FACTORS.forEach((f, idx) => {
+      normalized[f.key] = Number((scaled[idx] / 100).toFixed(2));
     });
     setWeightPreset('custom');
     setCustomWeights(normalized);
+  };
+
+  const handleResetBaselineWeights = () => {
+    setCustomWeights({ ...BASELINE_WEIGHTS });
+    setWeightPreset('original');
   };
 
   const calcResult = useMemo(
@@ -1962,7 +1989,6 @@ export default function App() {
   );
 
   const exp1Results = useMemo(() => {
-    const baseW = WEIGHT_PRESETS[0].weights;
     const all = baselineRanked
       .map((s) => {
         const adjustedMt = Number(
@@ -1970,7 +1996,10 @@ export default function App() {
         );
         const adjustedC =
           exp1CapacityPct === 100 ? s.c : scoreCapacityFromMt(adjustedMt);
-        const trialScore = computeWeighted({ ...s, c: adjustedC }, baseW).total;
+        const trialScore = computeWeighted(
+          { ...s, c: adjustedC },
+          BASELINE_WEIGHTS
+        ).total;
         const tier = classifySite(trialScore, s.w, s.f, s.e);
         return {
           ...s,
@@ -1991,7 +2020,6 @@ export default function App() {
   }, [baselineRanked, exp1CapacityPct, exp1Top10Only]);
 
   const exp2Results = useMemo(() => {
-    const baseW = WEIGHT_PRESETS[0].weights;
     const all = baselineRanked
       .map((s) => {
         const transportCostPerTon = Number(
@@ -2001,7 +2029,10 @@ export default function App() {
           exp2RatePerTonMile === 5
             ? s.p
             : scoreProximityFromCost(s.source_dist_mi, exp2RatePerTonMile);
-        const trialScore = computeWeighted({ ...s, p: adjustedP }, baseW).total;
+        const trialScore = computeWeighted(
+          { ...s, p: adjustedP },
+          BASELINE_WEIGHTS
+        ).total;
         const tier = classifySite(trialScore, s.w, s.f, s.e);
         return {
           ...s,
@@ -2046,7 +2077,7 @@ export default function App() {
     const siteLines = enrichedSites
       .map(
         (s) =>
-          `#${s.currentRank} ${s.site} (${s.county}, ${s.region}): score=${s.simScore.toFixed(2)}, cap=${s.capacity_mt}Mt, caprock="${s.caprock_desc}", depth=${s.depth_ft}ft, wells=${s.well_density}/mi2, src=${s.source_dist_mi}mi, fault=${s.fault_dist_mi}mi, usdw=${s.usdw_dist_mi}mi, tier="${s.tier.name}", epa="${s.epa_status}", flags=[${s.flags.join('; ')}], notes="${s.classification}"`
+          `#${s.currentRank} ${s.site} (${s.county}, ${s.region}): score=${s.simScore.toFixed(2)}, cap=${s.capacity_mt}Mt, caprock="${s.caprock_desc}" (s=${s.s}), depth=${s.depth_ft}ft, wells=${s.well_density}/mi2, src=${s.source_dist_mi}mi, fault=${s.fault_dist_mi}mi, usdw=${s.usdw_dist_mi}mi, tier="${s.tier.name}", epa="${s.epa_status}", flags=[${s.flags.join('; ')}], notes="${s.classification}"`
       )
       .join('\n');
 
@@ -2115,6 +2146,7 @@ export default function App() {
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.error || 'Request failed');
       setAiAnswer(data.answer || 'No response generated.');
+      setAiQuestion('');
     } catch (err: unknown) {
       const message =
         err instanceof Error ? err.message : 'Unable to reach /api/ask.';
@@ -2122,6 +2154,12 @@ export default function App() {
     } finally {
       setAiLoading(false);
     }
+  }
+
+  function handleResetAi() {
+    setAiQuestion('');
+    setAiAnswer('');
+    setAiError('');
   }
 
   function handleAiFormSubmit(e: React.FormEvent) {
@@ -2141,6 +2179,9 @@ export default function App() {
       },
     ];
   }, [weightPreset, customWeights]);
+
+  const passesScreening =
+    calcFlags.length === 0 && currentValues.s >= 5.0;
 
   return (
     <>
@@ -2232,7 +2273,7 @@ export default function App() {
                   >
                     {SITES.map((s, i) => (
                       <option key={s.site} value={i}>
-                        #{s.rank} {s.site} ({s.county})
+                        Dataset #{s.rank} — {s.site} ({s.county})
                       </option>
                     ))}
                   </select>
@@ -2278,7 +2319,7 @@ export default function App() {
                         textTransform: 'uppercase',
                       }}
                     >
-                      Calculated CarbonRank Score
+                      Calculated CarbonRank Score (Max 10.00)
                     </div>
                     <div className="big-score">
                       {calcResult.total.toFixed(2)} / 10
@@ -2297,6 +2338,13 @@ export default function App() {
                   <div className={`pill ${calcTier.cls}`}>{calcTier.name}</div>
                 </div>
 
+                {weightSumPct !== 100 && (
+                  <div className="warn-note">
+                    Weights currently sum to {weightSumPct}% (score capped at
+                    10.00). Normalize or reset in Tab 2 for a 100% weight total.
+                  </div>
+                )}
+
                 <div style={{ marginBottom: 12 }}>
                   <div
                     style={{
@@ -2306,7 +2354,8 @@ export default function App() {
                       marginBottom: 6,
                     }}
                   >
-                    Weighting Mode (Live AI Classifier Switch):
+                    Weighting Mode (Shared Across Calculator, Inventory &amp;
+                    Exp. 3):
                   </div>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                     {WEIGHT_PRESETS.map((wp) => (
@@ -2316,7 +2365,11 @@ export default function App() {
                         className={`chip ${
                           weightPreset === wp.id ? 'active' : ''
                         }`}
-                        onClick={() => setWeightPreset(wp.id)}
+                        onClick={() =>
+                          wp.id === 'original'
+                            ? handleResetBaselineWeights()
+                            : setWeightPreset(wp.id)
+                        }
                       >
                         {wp.label}
                       </button>
@@ -2348,24 +2401,41 @@ export default function App() {
                 </table>
 
                 <div style={{ marginTop: 12 }}>
-                  {calcFlags.length > 0 ? (
-                    calcFlags.map((fl) => (
-                      <span className="flag" key={fl}>
-                        {fl}
-                      </span>
-                    ))
-                  ) : (
-                    <span
-                      style={{
-                        fontSize: '0.82rem',
-                        color: '#15803d',
-                        fontWeight: 700,
-                      }}
-                    >
-                      ✓ Passes automated well-integrity, depth, fault &amp; USDW
-                      screening checks
+                  {calcFlags.map((fl) => (
+                    <span className="flag" key={fl}>
+                      {fl}
+                    </span>
+                  ))}
+                  {currentValues.s < 5.0 && (
+                    <span className="flag">
+                      Caprock score: {currentValues.s.toFixed(1)}/10
                     </span>
                   )}
+                  <div style={{ marginTop: 6 }}>
+                    {passesScreening ? (
+                      <span
+                        style={{
+                          fontSize: '0.82rem',
+                          color: '#15803d',
+                          fontWeight: 700,
+                        }}
+                      >
+                        ✓ Passes automated well-integrity, depth, fault, USDW
+                        &amp; caprock screening checks
+                      </span>
+                    ) : (
+                      <span
+                        style={{
+                          fontSize: '0.82rem',
+                          color: '#991b1b',
+                          fontWeight: 700,
+                        }}
+                      >
+                        ✕ Screening attention required — review flagged
+                        criteria above
+                      </span>
+                    )}
+                  </div>
                 </div>
               </section>
             </div>
@@ -2396,10 +2466,7 @@ export default function App() {
                     type="button"
                     key={sample}
                     className="chip"
-                    onClick={() => {
-                      setAiQuestion(sample);
-                      submitAiQuestion(sample);
-                    }}
+                    onClick={() => submitAiQuestion(sample)}
                   >
                     {sample}
                   </button>
@@ -2425,6 +2492,16 @@ export default function App() {
                   disabled={aiLoading || !aiQuestion.trim()}
                 >
                   {aiLoading ? 'Asking...' : 'Ask AI'}
+                </button>
+                <button
+                  type="button"
+                  className="chip"
+                  onClick={handleResetAi}
+                  disabled={
+                    aiLoading || (!aiQuestion && !aiAnswer && !aiError)
+                  }
+                >
+                  Reset
                 </button>
               </form>
 
@@ -2764,7 +2841,8 @@ export default function App() {
                               textTransform: 'uppercase',
                             }}
                           >
-                            Selected Map Site • Rank #{activeMapSite.currentRank}
+                            Selected Map Site • Score Rank #
+                            {activeMapSite.currentRank}
                           </div>
                           <h3 style={{ fontSize: '1.2rem', marginTop: 2 }}>
                             {activeMapSite.site} ({activeMapSite.county})
@@ -3171,7 +3249,7 @@ export default function App() {
                     <button
                       type="button"
                       className="chip"
-                      onClick={() => setWeightPreset('original')}
+                      onClick={handleResetBaselineWeights}
                     >
                       Reset Baseline
                     </button>
@@ -3769,7 +3847,11 @@ export default function App() {
                       className={`chip ${
                         weightPreset === wp.id ? 'active' : ''
                       }`}
-                      onClick={() => setWeightPreset(wp.id)}
+                      onClick={() =>
+                        wp.id === 'original'
+                          ? handleResetBaselineWeights()
+                          : setWeightPreset(wp.id)
+                      }
                     >
                       {wp.label}
                     </button>
